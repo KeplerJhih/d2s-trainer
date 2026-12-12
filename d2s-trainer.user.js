@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.5.1
+// @version      0.6.0
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.5.1';
+  const VERSION = '0.6.0';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -210,13 +210,65 @@
   };
 
   // ---------------- 天梯攔截 ----------------
+  // ---------------- 金幣修改 ----------------
+  // 本局金幣：state.gold（打怪撿到的錢，結算時才會進存檔）
+  // 存檔金幣：localStorage 的 d2-survivors/save/v1，附 HMAC-SHA256 簽章（seal），金鑰寫在遊戲前端
+  const SAVE_KEY = 'd2-survivors/save/v1';
+  const SEAL_KEYS = {
+    sc: 'd2s/save-seal/1:Rakanishu-Bishibosh-Coldcrow-Griswold-Pindleskin',
+    hc: 'd2s/save-seal/hc/1:Blood-Raven-Treehead-Woodfist-Coldworm-Andariel',
+  };
+  async function sealSave(obj) {
+    const msg = JSON.stringify({ ...obj, seal: undefined });
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey('raw', enc.encode(obj.mode === 'hc' ? SEAL_KEYS.hc : SEAL_KEYS.sc),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const sig = [...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(msg)))]
+      .map((x) => x.toString(16).padStart(2, '0')).join('');
+    return msg === '{}' ? `{"seal":"${sig}"}` : `${msg.slice(0, -1)},"seal":"${sig}"}`;
+  }
+  const readSave = () => { try { return JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); } catch { return null; } };
+  const goldInput = () => {
+    const v = Math.floor(Number(String(document.getElementById('d2t-gold')?.value || '').replace(/[,\s]/g, '')));
+    return Number.isFinite(v) && v >= 0 && v <= 2e9 ? v : null;
+  };
+  h.setRunGold = () => {
+    const v = goldInput();
+    if (v === null) return flash('請輸入 0～2,000,000,000 的數字');
+    if (restricted()) return flash('PvP／挑戰模式中不能改');
+    if (!core.state || typeof core.state.gold !== 'number') return flash('要在局內才能改本局金幣');
+    core.state.gold = v; core.tainted = true;
+    flash(`本局金幣 → ${v.toLocaleString()}`);
+  };
+  h.setSaveGold = async () => {
+    const v = goldInput();
+    if (v === null) return flash('請輸入 0～2,000,000,000 的數字');
+    if (restricted()) return flash('PvP／挑戰模式中不能改');
+    const sv = readSave();
+    if (!sv || typeof sv.gold !== 'number') return flash('讀不到存檔');
+    const before = sv.gold;
+    sv.gold = v;
+    // 遊戲記憶體裡的存檔也一起改，避免下次自動存檔把舊值蓋回去
+    try { const g = globalThis.d2Game?.save; if (g && typeof g.gold === 'number') g.gold = v; } catch {}
+    try {
+      localStorage.setItem(SAVE_KEY, await sealSave(sv)); // online-sync 會攔這個寫入並上傳雲端
+    } catch (e) { log('寫入存檔失敗', e); return flash('寫入失敗，請看 console'); }
+    log(`存檔金幣 ${before} → ${v}`);
+    flash(`存檔金幣 ${before.toLocaleString()} → ${v.toLocaleString()}`);
+    // 3 秒後確認沒被遊戲蓋回去
+    setTimeout(() => {
+      const now = readSave()?.gold;
+      if (now !== v) flash(`⚠ 存檔金幣被遊戲改回 ${now}，請回到營地或主選單再改一次`);
+    }, 3000);
+  };
+
   h.blockLb = (url, method) => core.tainted && /\/api\/leaderboard/.test(String(url)) &&
     String(method || 'GET').toUpperCase() !== 'GET';
 
   // ---------------- 按鍵 ----------------
   h.key = (e) => {
     // 在面板輸入框打字時，不讓遊戲收到按鍵（避免打「1」被當成選第 1 張卡）
-    if (e.target?.closest?.('#d2t-panel') && e.target.tagName === 'INPUT' && e.target.type === 'text') {
+    if (e.target?.closest?.('#d2t-panel') && e.target.tagName === 'INPUT' && (e.target.type === 'text' || e.target.type === 'number')) {
       e.stopImmediatePropagation(); return;
     }
     if (e.key === 'F8') { S.master = !S.master; save(); e.preventDefault(); e.stopPropagation(); }
@@ -296,6 +348,14 @@
             <div style="margin-top:4px">${n} <span data-v="${k}"></span>
             <input type="range" data-k="${k}" min="${a}" max="${b}" step="${s}" style="width:100%"></div>`).join('')}
           <button id="d2t-reset" style="${btn};margin-top:6px;width:100%">倍率全部重設</button>
+          <div style="margin-top:8px;border-top:1px solid #4a3a20;padding-top:6px">
+            <div>金幣　本局 <b id="d2t-run-gold">-</b>　存檔 <b id="d2t-save-gold">-</b></div>
+            <input id="d2t-gold" type="number" min="0" step="1" placeholder="輸入金額" style="width:100%;box-sizing:border-box;background:#1a140c;color:#e8d9b0;border:1px solid #8a6d3b;border-radius:4px;padding:2px 4px;margin:3px 0">
+            <div style="display:flex;gap:4px">
+              <button id="d2t-gold-run" style="${btn}" title="改這一局撿到的金幣（局內才能用）">設為本局金幣</button>
+              <button id="d2t-gold-save" style="${btn}" title="改存檔（營地）金幣，會同步雲端；建議在營地或主選單時改">設為存檔金幣</button>
+            </div>
+          </div>
         </div>
         <div style="display:flex;gap:4px;margin-top:6px">
           <button id="d2t-hot" style="${btn}" title="重新載入修改器程式，不用重新整理遊戲（先抓本機，失敗改抓 GitHub）">↻ 熱更新</button>
@@ -306,10 +366,12 @@
       </div>`;
     panel.querySelector('#d2t-head').onclick = (e) => { e.stopPropagation(); S.open = !S.open; save(); };
     panel.querySelector('#d2t-reset').onclick = () => { for (const [k] of sliders) S[k] = DEFAULTS[k]; save(); };
+    panel.querySelector('#d2t-gold-run').onclick = () => core.h.setRunGold?.();
+    panel.querySelector('#d2t-gold-save').onclick = () => core.h.setSaveGold?.();
     panel.querySelector('#d2t-hot').onclick = () => hotReload('auto');
     panel.querySelector('#d2t-hot-gh').onclick = () => hotReload('github');
     panel.addEventListener('input', (e) => {
-      const k = e.target.dataset.k; if (!k) return;
+      const k = e.target.dataset?.k; if (!k) return;
       S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'text' ? e.target.value : parseFloat(e.target.value);
       save();
     });
@@ -335,6 +397,14 @@
     stEl.textContent = !st ? '等待開局' : restricted() ? 'PvP/挑戰：已停用' : S.master ? (core.tainted ? '作用中·不上榜' : '作用中') : '已關閉';
     stEl.style.color = live ? '#7fd16b' : '#9c8a66';
     stEl.style.display = S.open ? 'inline' : 'none';
+    if (S.open) {
+      const rg = st && typeof st.gold === 'number' ? Math.floor(st.gold).toLocaleString() : '-';
+      const t = performance.now();
+      if (!render.sgAt || t - render.sgAt > 1000) { render.sgAt = t; render.sg = readSave()?.gold; }
+      const sg = render.sg;
+      panel.querySelector('#d2t-run-gold').textContent = rg;
+      panel.querySelector('#d2t-save-gold').textContent = typeof sg === 'number' ? sg.toLocaleString() : '-';
+    }
     panel.querySelector('#d2t-dot').style.background = live ? '#7fd16b' : S.master ? '#d4a017' : '#666';
   }
 
