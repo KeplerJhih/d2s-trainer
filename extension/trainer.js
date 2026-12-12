@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.9.3';
+  const VERSION = '0.9.4';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -242,28 +242,31 @@
     if (b && !b.dead && (b.life ?? 1) > 0) info.sawBoss = true;
     if (info.sawBoss && !info.cleared && (!b || b.dead || (b.life ?? 1) <= 0)) { info.cleared = true; log('偵測到 boss 已擊殺，準備進傳送門'); }
 
-    // 遊戲時間停住 = 結算畫面（或暫停）
-    const t = Date.now();
-    if (st.time !== info.lastTime) { info.lastTime = st.time; info.frozenSince = 0; }
-    else if (!info.frozenSince) info.frozenSince = t;
-    const frozen = info.frozenSince && t - info.frozenSince > 1500;
-
     if (!info.cleared) return;
+    const t = Date.now();
     const pt = findPortal(st);
-    const entered = pt?.entry?.called || frozen;
-    if (pt && !entered) {
-      st.player.x = pt.x; st.player.y = pt.y;
-      nextArmedUntil = t + 30000; // 進門後 30 秒內負責按「下一階」
-      return;
+    // 已進門的判斷：portal.entry.called，或玩家在門上連續待超過 1.2 秒（遊戲站 1 秒就會進門）。
+    // （v0.9.2 用「遊戲時間停住」判斷結算畫面，但結算畫面時 state.time 仍在走，所以不可靠。）
+    if (pt && !info.entered) {
+      const onIt = Math.hypot(st.player.x - pt.x, st.player.y - pt.y) < 30;
+      if (pt.entry?.called) info.entered = true;
+      else if (onIt) { info.onSince = info.onSince || t; if (t - info.onSince > 1200) info.entered = true; }
+      else info.onSince = 0;
+      if (info.entered) { nextArmedUntil = t + 30000; log('已進傳送門，開始按「下一階」'); }
     }
+    if (pt && !info.entered) { st.player.x = pt.x; st.player.y = pt.y; return; }
     // 結算畫面（「恐懼第 N 階已完成」）畫在 canvas 上，沒有 DOM 按鈕；畫面提示「Enter：下一階」。
-    // 已進門（entry.called）或遊戲時間停住後，每 0.8 秒送一次 Enter，直到新的一局開始或逾時。
-    if (entered && t < nextArmedUntil && t - lastEnter > 800) {
+    // 遊戲在 window 上用 capture 監聽 keydown 並看 e.code，所以送 code: 'Enter' 的合成事件。
+    if (info.entered && t < nextArmedUntil && t - lastEnter > 800) {
       const a = document.activeElement;
-      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return; // 正在打字（例如聊天）時不送
+      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) {
+        if (a.value || a.textContent) return; // 正在打字（例如聊天）時不送
+        a.blur(); // 空的輸入框搶走焦點會讓遊戲忽略按鍵，先移開
+      }
       lastEnter = t;
       pressKey('Enter', 'Enter', 13);
-      if (!autoNext.logged) { autoNext.logged = true; log('自動下一階：送出 Enter'); }
+      info.enterCount = (info.enterCount || 0) + 1;
+      if (info.enterCount === 1 || info.enterCount % 5 === 0) log(`自動下一階：送出 Enter（第 ${info.enterCount} 次）`);
     }
   }
   let nextArmedUntil = 0, lastEnter = 0;
