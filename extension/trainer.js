@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.9.1';
+  const VERSION = '0.9.2';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -213,6 +213,9 @@
     return null;
   }
 
+  // 每一局的進度：看過活著的 boss、boss 死了（或消失）才算通關。
+  // 恐懼層級一開局就可能有回城的傳送門，沒通關前不能走進去，否則會被送回村莊。
+  const runInfo = new WeakMap();
   let lastNext = 0;
   function autoNext() {
     if (!S.autoNext || restricted()) return;
@@ -221,16 +224,29 @@
     lastNext = now;
     const st = core.state;
     if (!st?.player || typeof st.player.x !== 'number' || st.player.dead) return;
+    let info = runInfo.get(st);
+    if (!info) { info = { sawBoss: false, cleared: false, lastTime: st.time, frozenSince: 0 }; runInfo.set(st, info); }
+    const b = st.boss;
+    if (b && !b.dead && (b.life ?? 1) > 0) info.sawBoss = true;
+    if (info.sawBoss && !info.cleared && (!b || b.dead || (b.life ?? 1) <= 0)) { info.cleared = true; log('偵測到 boss 已擊殺，準備進傳送門'); }
+
+    // 遊戲時間停住 = 結算畫面（或暫停）
+    const t = Date.now();
+    if (st.time !== info.lastTime) { info.lastTime = st.time; info.frozenSince = 0; }
+    else if (!info.frozenSince) info.frozenSince = t;
+    const frozen = info.frozenSince && t - info.frozenSince > 1500;
+
+    if (!info.cleared) return;
     const pt = findPortal(st);
-    if (pt) {
+    const entered = pt?.entry?.called || frozen;
+    if (pt && !entered) {
       st.player.x = pt.x; st.player.y = pt.y;
-      nextArmedUntil = Date.now() + 20000; // 進門後 20 秒內負責按「下一階」
+      nextArmedUntil = t + 30000; // 進門後 30 秒內負責按「下一階」
       return;
     }
-    // 結算畫面（「恐懼第 N 階已完成」）是畫在 canvas 上的，沒有 DOM 按鈕；畫面提示「Enter：下一階」。
-    // 傳送門消失後（= 已進門），每 0.8 秒送一次 Enter，直到新的一局開始（抓到新狀態）或 20 秒逾時。
-    const t = Date.now();
-    if (t < nextArmedUntil && t - lastEnter > 800) {
+    // 結算畫面（「恐懼第 N 階已完成」）畫在 canvas 上，沒有 DOM 按鈕；畫面提示「Enter：下一階」。
+    // 已進門（entry.called）或遊戲時間停住後，每 0.8 秒送一次 Enter，直到新的一局開始或逾時。
+    if (entered && t < nextArmedUntil && t - lastEnter > 800) {
       const a = document.activeElement;
       if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return; // 正在打字（例如聊天）時不送
       lastEnter = t;
@@ -244,7 +260,7 @@
       const ev = new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true });
       Object.defineProperty(ev, 'keyCode', { get: () => keyCode });
       Object.defineProperty(ev, 'which', { get: () => keyCode });
-      document.dispatchEvent(ev);
+      (document.querySelector('canvas') || document).dispatchEvent(ev); // canvas → document → window 都收得到
     }
   }
 
