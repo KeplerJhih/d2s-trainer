@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.9.8';
+  const VERSION = '0.10.0';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -333,7 +333,10 @@
   // 遊戲（PixiJS ticker）用 performance.now() 和 requestAnimationFrame 的時間戳算每幀經過時間。
   // 把兩者換成「虛擬時鐘」：真實時間每過 1ms，虛擬時間走 timeScale ms，整個遊戲（關卡計時、生怪、
   // 移動、技能）就一起變快。PvP／挑戰模式強制 1 倍。
-  h.timeScale = () => (on() ? S.timeScale : 1);
+  // v0.10：改由「子步排程器」加速（見檔案最後的 core.sched）。舊版（v0.7～0.9）已安裝的時間掛勾會呼叫
+  // h.timeScale，這裡固定回傳 1，讓舊掛勾變成直通，避免和新排程器重複加速。
+  h.timeScale = () => 1;
+  h.speedK = () => (on() ? S.timeScale : 1);
 
   // ---------------- 金幣修改 ----------------
   // 本局金幣：state.gold（打怪撿到的錢，結算時才會進存檔）
@@ -446,7 +449,7 @@
     ['goldMult', '金幣倍率', 1, 100, 1],
     ['xpMult', '經驗倍率', 1, 100, 1],
     ['mobRadius', '吸怪半徑', 40, 400, 10],
-    ['timeScale', '遊戲速度', 1, 10, 0.25],
+    ['timeScale', '遊戲速度', 1, 20, 0.5],
   ];
   let panel = null;
   function build() {
@@ -585,23 +588,51 @@
     });
   }
 
-  if (!core.timeInstalled) {
-    core.timeInstalled = true;
-    const realNow = performance.now.bind(performance);
-    let lastReal = realNow(), virt = lastReal;
-    const vnow = () => {
-      const r = realNow();
-      let k = 1;
-      try { k = core.h.timeScale?.() || 1; } catch {}
-      // 單次最多推進 250ms 真實時間，避免切回分頁時一次跳太多
-      virt += Math.min(r - lastReal, 250) * k;
-      lastReal = r;
-      return virt;
+  // ---------------- 遊戲速度：子步排程器 ----------------
+  // 舊做法只把時鐘調快，但 PixiJS ticker 一幀最多算 100ms，60 FPS 時大約 6 倍就到頂。
+  // 新做法接管 requestAnimationFrame：每個真實畫面把「真實經過時間 × 倍率」切成多個 ≤40ms 的子步，
+  // 每個子步都呼叫一次遊戲的畫面回呼，等於一幀跑好幾次遊戲邏輯，倍率就能超過 6 倍。
+  // performance.now() 在子步中回傳該子步的虛擬時間，平常回傳「上一幀虛擬時間 + 之後經過的真實時間 × 倍率」。
+  if (!core.sched) {
+    const realNow = performance.now.bind(performance);   // 可能是舊版的直通掛勾，倍率固定 1
+    const realRaf = window.requestAnimationFrame.bind(window);
+    const sc = core.sched = { baseReal: realNow(), baseVirt: realNow(), k: 1, override: null, pending: [], scheduled: false, id: 0 };
+    const kNow = () => { try { return Math.max(0.1, Number(core.h.speedK?.()) || 1); } catch { return 1; } };
+    const free = () => sc.baseVirt + Math.min(realNow() - sc.baseReal, 250) * sc.k;
+    const rebase = () => { const v = free(); sc.baseVirt = v; sc.baseReal = realNow(); return v; };
+    performance.now = () => {
+      if (sc.override !== null) return sc.override;
+      const k = kNow();
+      if (k !== sc.k) { rebase(); sc.k = k; }
+      return free();
     };
-    core.vnow = vnow;
-    performance.now = vnow;
-    const raf = window.requestAnimationFrame.bind(window);
-    window.requestAnimationFrame = (cb) => raf(() => cb(vnow()));
+    const frame = () => {
+      sc.scheduled = false;
+      const k = kNow();
+      if (k !== sc.k) { rebase(); sc.k = k; }
+      const start = sc.baseVirt, target = free();
+      const n = Math.max(1, Math.min(12, Math.ceil((target - start) / 40)));
+      for (let i = 1; i <= n && sc.pending.length; i++) {
+        const t = start + ((target - start) * i) / n;
+        const list = sc.pending; sc.pending = [];
+        sc.override = t;
+        for (const it of list) { if (!it.cancelled) { try { it.cb(t); } catch (e) { console.error(e); } } }
+        sc.override = null;
+      }
+      sc.baseVirt = target; sc.baseReal = realNow();
+      if (sc.pending.length && !sc.scheduled) { sc.scheduled = true; realRaf(frame); }
+    };
+    window.requestAnimationFrame = (cb) => {
+      const it = { id: ++sc.id, cb, cancelled: false };
+      sc.pending.push(it);
+      if (!sc.scheduled) { sc.scheduled = true; realRaf(frame); }
+      return it.id;
+    };
+    const realCancel = window.cancelAnimationFrame.bind(window);
+    window.cancelAnimationFrame = (id) => {
+      const it = sc.pending.find((x) => x.id === id);
+      if (it) it.cancelled = true; else realCancel(id);
+    };
   }
 
   core.version = VERSION;
