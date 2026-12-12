@@ -35,7 +35,17 @@ D2 Survivors（diablo.game155.com 版）的 Tampermonkey 修改器腳本，**只
 - Windows：雙擊 `update.bat`
 - 或自己在專案資料夾執行 `git pull`
 
-更新後到 `chrome://extensions`，在「D2 Survivors 修改器」上按 **↻ 重新載入**，再重新整理遊戲頁。
+更新後在遊戲面板按「↻ 熱更新」即可；若 `manifest.json` 有變，才需到 `chrome://extensions` 按 **↻ 重新載入**。
+
+## 熱更新（不用重新整理遊戲）
+
+展開面板，底部有兩個按鈕：
+
+- **↻ 熱更新**：先讀擴充功能資料夾裡的 `trainer.js`（git pull 之後就是新版），讀不到再改抓 GitHub。
+- **↻ GitHub**：直接抓 GitHub main 分支的最新版。
+
+熱更新只替換修改器程式和面板；遊戲狀態、設定、已接管的欄位都保留，正在打的這局不會中斷。
+只有 `manifest.json` 或 `bridge.js` 有變動時，才需要到 `chrome://extensions` 按重新載入。
 
 ## 安裝方式二：Tampermonkey
 
@@ -49,6 +59,7 @@ https://raw.githubusercontent.com/KeplerJhih/d2s-trainer/main/d2s-trainer.user.j
 ```
 extension/manifest.json   Chrome 擴充功能設定（MV3，MAIN world、document_start 注入）
 extension/trainer.js      修改器本體（唯一要改的程式碼）
+extension/bridge.js       告訴頁面本機 trainer.js 的網址（熱更新用）
 d2s-trainer.user.js       Tampermonkey 版，由 tools/build-userscript.sh 產生
 update.sh / update.bat    git pull 更新
 ```
