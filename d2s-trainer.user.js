@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.9.7
+// @version      0.9.8
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.9.7';
+  const VERSION = '0.9.8';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -455,12 +455,12 @@
   // ---------------- 面板 ----------------
   const sliders = [
     ['cdMult', '冷卻倍率', 0, 1, 0.05],
-    ['dmgMult', '傷害倍率', 0.5, 20, 0.5],
-    ['speedMult', '移速倍率', 0.5, 3, 0.1],
-    ['goldMult', '金幣倍率', 1, 20, 1],
-    ['xpMult', '經驗倍率', 1, 20, 1],
+    ['dmgMult', '傷害倍率', 0.5, 100, 0.5],
+    ['speedMult', '移速倍率', 0.5, 5, 0.1],
+    ['goldMult', '金幣倍率', 1, 100, 1],
+    ['xpMult', '經驗倍率', 1, 100, 1],
     ['mobRadius', '吸怪半徑', 40, 400, 10],
-    ['timeScale', '遊戲速度', 1, 5, 0.25],
+    ['timeScale', '遊戲速度', 1, 10, 0.25],
   ];
   let panel = null;
   function build() {
