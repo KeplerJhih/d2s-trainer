@@ -20,8 +20,11 @@ D2 Survivors（diablo.game155.com 版）的 Tampermonkey 修改器腳本，**只
 ## 安裝
 
 1. Chrome 安裝 Tampermonkey；新版 Chrome 需在擴充功能詳細資料中開啟「允許使用者指令碼」。
-2. Tampermonkey 管理面板 → 新增腳本 → 貼上 `d2s-trainer.user.js` 全部內容 → 存檔。
+2. 點這個連結，Tampermonkey 會跳出安裝頁，按「安裝」：
+   https://raw.githubusercontent.com/KeplerJhih/d2s-trainer/main/d2s-trainer.user.js
 3. 重新整理遊戲頁並登入，右上角出現「● 修改器」即載入成功。
+
+腳本有設定 `@updateURL`，之後 repo 更新版本號，Tampermonkey 會自動抓新版（也可在 Tampermonkey 手動「檢查更新」）。
 
 ## 除錯
 

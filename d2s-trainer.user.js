@@ -1,11 +1,14 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.2.0
+// @version      0.2.1
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
 // @grant        none
+// @homepageURL  https://github.com/KeplerJhih/d2s-trainer
+// @updateURL    https://raw.githubusercontent.com/KeplerJhih/d2s-trainer/main/d2s-trainer.user.js
+// @downloadURL  https://raw.githubusercontent.com/KeplerJhih/d2s-trainer/main/d2s-trainer.user.js
 // ==/UserScript==
 
 (function () {
