@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.4.0';
+  const VERSION = '0.4.1';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   const RAW_URL = 'https://raw.githubusercontent.com/KeplerJhih/d2s-trainer/main/extension/trainer.js';
@@ -27,7 +27,7 @@
   // ---------------- 設定 ----------------
   const DEFAULTS = {
     master: true, god: false, noCd: false, cdMult: 1,
-    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false,
+    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false,
   };
   let S;
   try { S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('d2t:settings') || '{}')); }
@@ -145,7 +145,25 @@
     }
   }
 
+  // 自動選技：遊戲（game155 版）自己有「🤖 自動選技」按鈕，但在升級畫面被藏起來了。
+  // 面板勾選後，幫你去按那顆按鈕，讓它的狀態跟面板一致。PvP 決鬥場裡的那顆不動。
+  let lastPickSync = 0;
+  function syncAutoPick() {
+    const now = performance.now();
+    if (now - lastPickSync < 1000) return;
+    lastPickSync = now;
+    for (const b of document.querySelectorAll('button')) {
+      const t = b.textContent || '';
+      if (!t.includes('自動選技')) continue;
+      if (b.closest('[id*="pvp" i],[class*="pvp" i],[class*="duel" i]') || (b.parentElement?.textContent || '').includes('認輸')) continue;
+      const isOn = t.includes('開') && !t.includes('關');
+      const want = S.autoPick && !window.__D2_PVP?.active;
+      if (isOn !== want) { b.click(); log('自動選技 →', want ? '開' : '關'); }
+    }
+  }
+
   h.tick = () => {
+    try { syncAutoPick(); } catch {}
     try { scan(); if (on() && anyActive()) core.tainted = true; } catch (e) { log('scan error', e); }
     try { render(); } catch {}
   };
@@ -210,6 +228,7 @@
         <div id="d2t-body">
           <label style="display:flex;gap:6px"><input type="checkbox" data-k="god">無敵</label>
           <label style="display:flex;gap:6px"><input type="checkbox" data-k="noCd">技能無冷卻</label>
+          <label style="display:flex;gap:6px" title="使用遊戲內建的自動選技，升級時自動挑技能"><input type="checkbox" data-k="autoPick">自動選技能</label>
           ${sliders.map(([k, n, a, b, s]) => `
             <div style="margin-top:4px">${n} <span data-v="${k}"></span>
             <input type="range" data-k="${k}" min="${a}" max="${b}" step="${s}" style="width:100%"></div>`).join('')}
