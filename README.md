@@ -17,14 +17,41 @@ D2 Survivors（diablo.game155.com 版）的 Tampermonkey 修改器腳本，**只
 - PvP 決鬥場、挑戰模式中自動停用。
 - 用過修改功能的那一局，`/api/leaderboard` 的成績上傳會被攔下，不會上天梯。
 
-## 安裝
+## 安裝方式一：Chrome 擴充功能（推薦，可用 git pull 更新）
 
-1. Chrome 安裝 Tampermonkey；新版 Chrome 需在擴充功能詳細資料中開啟「允許使用者指令碼」。
-2. 點這個連結，Tampermonkey 會跳出安裝頁，按「安裝」：
-   https://raw.githubusercontent.com/KeplerJhih/d2s-trainer/main/d2s-trainer.user.js
-3. 重新整理遊戲頁並登入，右上角出現「● 修改器」即載入成功。
+1. 下載專案：
+   ```bash
+   git clone https://github.com/KeplerJhih/d2s-trainer.git
+   ```
+2. Chrome 網址列輸入 `chrome://extensions`，打開右上角「**開發人員模式**」。
+3. 按「**載入未封裝項目**」，選專案裡的 **`extension`** 資料夾。
+4. 重新整理遊戲頁並登入，右上角出現「● 修改器」即載入成功。
 
-腳本有設定 `@updateURL`，之後 repo 更新版本號，Tampermonkey 會自動抓新版（也可在 Tampermonkey 手動「檢查更新」）。
+> 若同時裝了 Tampermonkey 版，請停用其中一個，避免重複注入。
+
+### 更新
+
+- macOS / Linux：執行 `./update.sh`
+- Windows：雙擊 `update.bat`
+- 或自己在專案資料夾執行 `git pull`
+
+更新後到 `chrome://extensions`，在「D2 Survivors 修改器」上按 **↻ 重新載入**，再重新整理遊戲頁。
+
+## 安裝方式二：Tampermonkey
+
+點這個連結，Tampermonkey 會跳出安裝頁：
+https://raw.githubusercontent.com/KeplerJhih/d2s-trainer/main/d2s-trainer.user.js
+
+腳本有設定 `@updateURL`，repo 更新版本號後 Tampermonkey 會自動抓新版。新版 Chrome 需在 Tampermonkey 詳細資料中開啟「允許使用者指令碼」。
+
+## 專案結構
+
+```
+extension/manifest.json   Chrome 擴充功能設定（MV3，MAIN world、document_start 注入）
+extension/trainer.js      修改器本體（唯一要改的程式碼）
+d2s-trainer.user.js       Tampermonkey 版，由 tools/build-userscript.sh 產生
+update.sh / update.bat    git pull 更新
+```
 
 ## 除錯
 
