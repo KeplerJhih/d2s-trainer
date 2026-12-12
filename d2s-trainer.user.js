@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.3.0
+// @version      0.3.1
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -94,14 +94,26 @@
     if ('speed' in p) wrap(p, 'speed',
       (b) => b.raw * mult(S.speedMult),
       (b, v) => { b.raw = v / mult(S.speedMult); });
-    // 金幣：撿金幣公式為 value * (goldGain + ...)
-    if ('goldGain' in p) wrap(p, 'goldGain',
-      (b) => b.raw * mult(S.goldMult),
+  }
+
+  // 金幣、經驗：遊戲掉落物在 state.pickups，kind 為 `gold` / `xp`，撿起時讀 value
+  function patchPickup(o) {
+    if (!o || typeof o !== 'object' || !('value' in o)) return;
+    const key = o.kind === 'xp' ? 'xpMult' : o.kind === 'gold' ? 'goldMult' : null;
+    if (!key) return;
+    wrap(o, 'value',
+      (b) => (typeof b.raw === 'number' ? b.raw * mult(S[key]) : b.raw),
       (b, v) => { b.raw = v; });
-    // 經驗：欄位名稱以實際玩家物件為準，常見名稱都試
-    for (const k of ['xpGain', 'expGain', 'experienceGain']) {
-      if (k in p) wrap(p, k, (b) => b.raw * mult(S.xpMult), (b, v) => { b.raw = v; });
-    }
+  }
+
+  // 技能：遊戲每幀執行 state.held = loadout.skills，攔這個指派就能拿到技能陣列
+  function hookHeld(st) {
+    wrap(st, 'held',
+      (b) => b.raw,
+      (b, v) => {
+        b.raw = v;
+        if (Array.isArray(v)) for (const o of v) if (isSkill(o)) patchSkill(o);
+      });
   }
 
   // 技能冷卻：冷卻被重新設高（= 剛施放）時，只保留 cdMult 比例
@@ -125,13 +137,16 @@
   }
 
   // 在狀態物件裡找技能、怪物陣列
-  const isSkill = (o) => o && typeof o === 'object' && 'id' in o && 'level' in o && 'cooldown' in o;
+  function isSkill(o) { return !!o && typeof o === 'object' && 'id' in o && 'level' in o && 'cooldown' in o; }
   const isMonster = (o) => o && typeof o === 'object' && 'life' in o && 'resist' in o && o !== state?.player;
   let reported = false;
   let lastWalk = 0;
   function scan() {
     if (!state) return;
     patchPlayer(state.player);
+    hookHeld(state);
+    if (Array.isArray(state.held)) for (const o of state.held) if (isSkill(o)) patchSkill(o);
+    if (Array.isArray(state.pickups)) for (const o of state.pickups) patchPickup(o);
     // 每 0.5 秒深度走訪一次狀態物件（最多 4 層），找技能與怪物
     const now = performance.now();
     if (now - lastWalk < 500) return;
@@ -154,7 +169,8 @@
     walk(state, 0, 'state');
     if (!reported) {
       reported = true;
-      log(`技能 ${nSkill} 個、怪物 ${nMon} 隻已接管｜位置: ` + [...paths].slice(0, 12).join(' , '));
+      const h = state.held;
+      log(`技能 ${nSkill} 個、怪物 ${nMon} 隻已接管｜held=${Array.isArray(h) ? h.length + '個:' + (h[0] ? Object.keys(h[0]).join('/') : '') : typeof h}｜pickups=${state.pickups?.length ?? '-'}｜位置: ` + [...paths].slice(0, 12).join(' , '));
     }
   }
 
