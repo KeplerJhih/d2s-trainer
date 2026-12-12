@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.10.3';
+  const VERSION = '0.10.4';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -296,7 +296,9 @@
     // 進門 1.5 秒後開始，每 1 秒點一次畫面中央，直到新的一局開始（抓到新狀態）或 30 秒逾時。
     if (info.entered && t < nextArmedUntil && t - (info.enteredAt || t) > 1500 && t - lastEnter > 1000) {
       lastEnter = t;
-      clickAt(innerWidth / 2, innerHeight / 2);
+      // 重玩已完成的階（state.terror.replay）時選單是：重玩恐懼N（約 56%）／恐懼N+1（約 65%）／恰西／結束冒險，
+      // 正中央點不到東西，改點 65% 的「恐懼N+1」。
+      clickAt(innerWidth / 2, st.terror?.replay ? innerHeight * 0.65 : innerHeight / 2);
       info.clickCount = (info.clickCount || 0) + 1;
       if (info.clickCount === 1 || info.clickCount % 5 === 0) log(`自動下一階：點擊畫面中央（第 ${info.clickCount} 次）`);
     }
