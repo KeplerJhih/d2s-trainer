@@ -1,10 +1,11 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.4.1';
+  const VERSION = '0.4.2';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
-  const RAW_URL = 'https://raw.githubusercontent.com/KeplerJhih/d2s-trainer/main/extension/trainer.js';
+  // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
+  const RAW_URL = 'https://api.github.com/repos/KeplerJhih/d2s-trainer/contents/extension/trainer.js?ref=main';
 
   // =====================================================================
   // 熱更新架構
@@ -55,7 +56,7 @@
     if (ks.has(key)) return;
     const d = Object.getOwnPropertyDescriptor(obj, key);
     if (d && (!d.configurable || d.get)) return;
-    const box = { raw: obj[key] };
+    const box = { raw: obj[key], obj };
     Object.defineProperty(obj, key, {
       configurable: true, enumerable: true,
       get: () => { const f = core.h[kind]; return f ? f.get(box) : box.raw; },
@@ -88,7 +89,12 @@
     },
   };
   // 對怪傷害：傷害公式和擊殺判定都會乘上 monster.doom（預設 1）
-  h.doom = { get: (b) => (b.raw ?? 1) * mult(S.dmgMult), set: plain.set };
+  // 只對 state.enemies / state.boss 裡的怪物生效（舊版曾誤包到傭兵，這裡一併排除）
+  core.enemies = core.enemies || new WeakSet();
+  h.doom = {
+    get: (b) => (b.raw ?? 1) * (b.obj && core.enemies.has(b.obj) ? mult(S.dmgMult) : 1),
+    set: plain.set,
+  };
   // 金幣、經驗：掉落物 value
   h.goldValue = { get: (b) => (typeof b.raw === 'number' ? b.raw * mult(S.goldMult) : b.raw), set: plain.set };
   h.xpValue = { get: (b) => (typeof b.raw === 'number' ? b.raw * mult(S.xpMult) : b.raw), set: plain.set };
@@ -107,7 +113,7 @@
   };
 
   // ---------------- 掃描 ----------------
-  let reported = false, lastWalk = 0;
+  let reported = false;
   h.onState = () => { reported = false; };
   function scan() {
     const st = core.state;
@@ -119,29 +125,14 @@
     if (Array.isArray(st.held)) for (const o of st.held) if (isSkill(o)) wrap(o, 'cooldown', 'cooldown');
     if (Array.isArray(st.pickups)) for (const o of st.pickups) patchPickup(o);
 
-    // 每 0.5 秒深度走訪一次（最多 4 層），補抓怪物與其他位置的技能
-    const now = performance.now();
-    if (now - lastWalk < 500) return;
-    lastWalk = now;
-    let nSkill = 0, nMon = 0;
-    const paths = new Set(), seen = new WeakSet();
-    const walk = (v, depth, path) => {
-      if (!v || typeof v !== 'object' || seen.has(v) || depth > 4) return;
-      if (v instanceof Node || v === window) return;
-      seen.add(v);
-      if (v !== st && isSkill(v)) { wrap(v, 'cooldown', 'cooldown'); nSkill++; paths.add('技能@' + path.replace(/\[\d+\]/g, '[]')); return; }
-      if (depth > 0 && isMonster(v)) { wrap(v, 'doom', 'doom'); nMon++; paths.add('怪物@' + path.replace(/\[\d+\]/g, '[]')); return; }
-      const it = Array.isArray(v) ? v.map((x, i) => [i, x])
-        : (v instanceof Map || v instanceof Set) ? [...v.values()].map((x, i) => [i, x])
-        : Object.keys(v).map((k) => { try { return [k, v[k]]; } catch { return [k, null]; } });
-      if (it.length > 3000) return;
-      for (const [k, x] of it) walk(x, depth + 1, typeof k === 'number' ? path + '[' + k + ']' : path + '.' + k);
-    };
-    walk(st, 0, 'state');
-    if (!reported) {
+    // 怪物只從 state.enemies 和 state.boss 拿；不要深度走訪，
+    // 否則會誤抓到傭兵（state.merc）、投射物的 owner/caster 等友方物件
+    let nMon = 0;
+    if (Array.isArray(st.enemies)) for (const m of st.enemies) if (isMonster(m)) { core.enemies.add(m); wrap(m, 'doom', 'doom'); nMon++; }
+    if (isMonster(st.boss)) { core.enemies.add(st.boss); wrap(st.boss, 'doom', 'doom'); nMon++; }
+    if (!reported && (nMon || st.held?.length)) {
       reported = true;
-      const hd = st.held;
-      log(`技能 ${nSkill} 個、怪物 ${nMon} 隻已接管｜held=${Array.isArray(hd) ? hd.length + '個:' + (hd[0] ? Object.keys(hd[0]).join('/') : '') : typeof hd}｜pickups=${st.pickups?.length ?? '-'}｜位置: ` + [...paths].slice(0, 12).join(' , '));
+      log(`技能 ${Array.isArray(st.held) ? st.held.length : 0} 個、怪物 ${nMon} 隻、掉落物 ${st.pickups?.length ?? 0} 個已接管`);
     }
   }
 
@@ -185,7 +176,9 @@
     const urls = source === 'github' ? [RAW_URL] : [local, RAW_URL].filter(Boolean);
     for (const u of urls) {
       try {
-        const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
+        const isApi = u.startsWith('https://api.github.com/');
+        const r = await fetch(isApi ? u : u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(),
+          isApi ? { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw' } } : { cache: 'no-store' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         const code = await r.text();
         const before = core.version;
