@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.9.2';
+  const VERSION = '0.9.3';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -222,6 +222,18 @@
     const now = performance.now();
     if (now - lastNext < 200) return;
     lastNext = now;
+    // 回到營地的傳送點選單（普通／惡夢／地獄／恐懼N／重玩已完成的階）：自動點最新的「恐懼N」
+    const tier = [...document.querySelectorAll('button')].find((b) => visible(b) && !b.closest('#d2t-panel') &&
+      /^\s*恐懼\d+/.test(b.textContent || ''));
+    if (tier) {
+      const t = Date.now();
+      if (t - (autoNext.tierAt || 0) > 1500) {
+        autoNext.tierAt = t;
+        log('自動選下一階 →', (tier.textContent || '').trim().slice(0, 12));
+        tier.click();
+      }
+      return;
+    }
     const st = core.state;
     if (!st?.player || typeof st.player.x !== 'number' || st.player.dead) return;
     let info = runInfo.get(st);
@@ -436,7 +448,7 @@
           <label style="display:flex;gap:6px"><input type="checkbox" data-k="noCd">技能無冷卻</label>
           <label style="display:flex;gap:6px" title="升級時自動點選項卡"><input type="checkbox" data-k="autoPick">自動選技能</label>
           <input type="text" data-k="pickKeys" placeholder="優先關鍵字，用逗號分隔（例：冰封球,冰霜新星）" style="width:100%;box-sizing:border-box;background:#1a140c;color:#e8d9b0;border:1px solid #8a6d3b;border-radius:4px;padding:2px 4px;margin:2px 0 4px">
-          <label style="display:flex;gap:6px" title="恐懼層級、最後一章打完 boss 不會倒數：自動走進紅色傳送門（站著不動才會進入），結算畫面自動按「下一階」"><input type="checkbox" data-k="autoNext">自動進傳送門＋下一階</label>
+          <label style="display:flex;gap:6px" title="恐懼層級、最後一章打完 boss 不會倒數：自動走進紅色傳送門（站著不動才會進入），結算畫面自動按「下一階」，回營地的傳送點選單自動選最新的恐懼階層"><input type="checkbox" data-k="autoNext">自動進傳送門＋下一階</label>
           <label style="display:flex;gap:6px" title="地上的經驗、金幣、物品全部吸到腳下"><input type="checkbox" data-k="vacuumLoot">全圖吸物</label>
           <label style="display:flex;gap:6px" title="把遠處的怪拉到身邊，範圍技能打全場"><input type="checkbox" data-k="vacuumMobs">全圖打（吸怪）</label>
           ${sliders.map(([k, n, a, b, s]) => `
