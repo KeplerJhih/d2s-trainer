@@ -41,6 +41,14 @@
 - **撿金幣**：`state.gold += o.value * (player.goldGain + ...)`。
 - **經驗**：撿到 `kind === 'xp'` 的掉落物時加 `value`。PvP 中另乘 `window.__D2_PVP.xpMult`。
 
+## 傳送門
+
+- 紅色傳送門是一個類別（打包後名稱會變），實例有 `x`、`y`、`pieces`、`entry: {called, stood}`、`inside`、`missed`，
+  方法 `reached(state)`（玩家距離 < 22 + player.radius，或站在圖上）、`through(state, dt)`。
+- 進入條件：在門上且 `player.stillFor > 0`，`entry.stood` 累積到 1。
+- 小偷（金幣妖）逃跑路線也會建一個傳送門，存在小偷物件的 `portal` 欄位。
+- HUD 的 `portalTo` 顯示傳送門目的地。
+
 ## HUD
 
 - 畫面下方中間那條金色進度條是 D2 的「耐力條」位置，這裡拿來顯示**本章進度**：

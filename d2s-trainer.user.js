@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.7.0
+// @version      0.8.0
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.7.0';
+  const VERSION = '0.8.0';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -42,7 +42,7 @@
   // ---------------- 設定 ----------------
   const DEFAULTS = {
     master: true, god: false, noCd: false, cdMult: 1,
-    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false, pickKeys: '', vacuumLoot: false, vacuumMobs: false, mobRadius: 120, timeScale: 1,
+    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false, pickKeys: '', vacuumLoot: false, vacuumMobs: false, mobRadius: 120, timeScale: 1, autoNext: false,
   };
   let S;
   try { S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('d2t:settings') || '{}')); }
@@ -179,6 +179,38 @@
     }
   }
 
+  // 自動進入下一關：
+  // 1) 打完 boss 會出現紅色傳送門（遊戲內的 portal 類別：有 x/y、entry、reached()），
+  //    玩家要走進去並站著不動一下才會進入。這裡把玩家移到傳送門上。
+  //    小偷（金幣妖）逃跑用的傳送門掛在小偷物件底下，不在 state 第一層，所以不會誤抓。
+  // 2) 若出現「下一章／前往第 N 章」之類的按鈕，自動按。
+  const isPortal = (v) => !!v && typeof v === 'object' && typeof v.reached === 'function' &&
+    !!v.entry && typeof v.x === 'number' && typeof v.y === 'number';
+  const seenPortalKeys = new Set();
+  let lastNext = 0;
+  function autoNext() {
+    if (!S.autoNext || restricted()) return;
+    const now = performance.now();
+    if (now - lastNext < 300) return;
+    lastNext = now;
+    const st = core.state;
+    if (st?.player && typeof st.player.x === 'number') {
+      for (const k of Object.keys(st)) {
+        let v; try { v = st[k]; } catch { continue; }
+        const list = Array.isArray(v) ? v : [v];
+        for (const pt of list) {
+          if (!isPortal(pt)) continue;
+          if (!seenPortalKeys.has(k)) { seenPortalKeys.add(k); log('發現傳送門 state.' + k, Math.round(pt.x), Math.round(pt.y)); }
+          st.player.x = pt.x; st.player.y = pt.y;
+          return;
+        }
+      }
+    }
+    const btn = [...document.querySelectorAll('button')].find((b) => visible(b) && !b.closest('#d2t-panel') &&
+      /下一章|下一幕|下一關|前往第|進入第|Next act/i.test(b.textContent || ''));
+    if (btn) { log('自動下一關 → 按', (btn.textContent || '').trim().slice(0, 20)); btn.click(); }
+  }
+
   // 自動選技能：升級畫面出現時，自己點選項卡。
   // （game155 內建的「🤖 自動選技」只在 PvP 決鬥場作用，PvE 升級畫面裡那顆是隱藏且無效的，所以不用它。）
   // 規則：依「優先關鍵字」順序找第一張包含關鍵字的卡；都沒有就選第 1 張。
@@ -205,6 +237,7 @@
 
   h.tick = () => {
     try { autoPick(); } catch (e) { log('autoPick error', e); }
+    try { autoNext(); } catch (e) { log('autoNext error', e); }
     try { scan(); if (on() && anyActive()) core.tainted = true; } catch (e) { log('scan error', e); }
     try { render(); } catch {}
   };
@@ -349,6 +382,7 @@
           <label style="display:flex;gap:6px"><input type="checkbox" data-k="noCd">技能無冷卻</label>
           <label style="display:flex;gap:6px" title="升級時自動點選項卡"><input type="checkbox" data-k="autoPick">自動選技能</label>
           <input type="text" data-k="pickKeys" placeholder="優先關鍵字，用逗號分隔（例：冰封球,冰霜新星）" style="width:100%;box-sizing:border-box;background:#1a140c;color:#e8d9b0;border:1px solid #8a6d3b;border-radius:4px;padding:2px 4px;margin:2px 0 4px">
+          <label style="display:flex;gap:6px" title="打完 boss 後自動走進傳送門、按下一章（實驗中）"><input type="checkbox" data-k="autoNext">自動進入下一關（實驗）</label>
           <label style="display:flex;gap:6px" title="地上的經驗、金幣、物品全部吸到腳下"><input type="checkbox" data-k="vacuumLoot">全圖吸物</label>
           <label style="display:flex;gap:6px" title="把遠處的怪拉到身邊，範圍技能打全場"><input type="checkbox" data-k="vacuumMobs">全圖打（吸怪）</label>
           ${sliders.map(([k, n, a, b, s]) => `
