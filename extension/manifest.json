@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "D2 Survivors 修改器（僅限 PvE）",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "description": "無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。",
   "homepage_url": "https://github.com/KeplerJhih/d2s-trainer",
   "minimum_chrome_version": "111",

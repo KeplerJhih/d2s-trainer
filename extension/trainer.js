@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.4.2';
+  const VERSION = '0.5.0';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -28,7 +28,7 @@
   // ---------------- 設定 ----------------
   const DEFAULTS = {
     master: true, god: false, noCd: false, cdMult: 1,
-    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false,
+    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false, pickKeys: '', vacuumLoot: false, vacuumMobs: false, mobRadius: 120,
   };
   let S;
   try { S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('d2t:settings') || '{}')); }
@@ -46,7 +46,7 @@
   };
   const on = () => S.master && !restricted();
   const mult = (m) => (on() ? m : 1);
-  const anyActive = () => S.god || S.noCd || S.cdMult !== 1 || S.dmgMult !== 1 ||
+  const anyActive = () => S.god || S.noCd || S.vacuumLoot || S.vacuumMobs || S.cdMult !== 1 || S.dmgMult !== 1 ||
     S.speedMult !== 1 || S.goldMult !== 1 || S.xpMult !== 1;
 
   // ---------------- 欄位包裝（取值／設值交給 core.h 的 kind 處理）----------------
@@ -130,31 +130,64 @@
     let nMon = 0;
     if (Array.isArray(st.enemies)) for (const m of st.enemies) if (isMonster(m)) { core.enemies.add(m); wrap(m, 'doom', 'doom'); nMon++; }
     if (isMonster(st.boss)) { core.enemies.add(st.boss); wrap(st.boss, 'doom', 'doom'); nMon++; }
+    if (on()) vacuum(st);
     if (!reported && (nMon || st.held?.length)) {
       reported = true;
       log(`技能 ${Array.isArray(st.held) ? st.held.length : 0} 個、怪物 ${nMon} 隻、掉落物 ${st.pickups?.length ?? 0} 個已接管`);
     }
   }
 
-  // 自動選技：遊戲（game155 版）自己有「🤖 自動選技」按鈕，但在升級畫面被藏起來了。
-  // 面板勾選後，幫你去按那顆按鈕，讓它的狀態跟面板一致。PvP 決鬥場裡的那顆不動。
-  let lastPickSync = 0;
-  function syncAutoPick() {
-    const now = performance.now();
-    if (now - lastPickSync < 1000) return;
-    lastPickSync = now;
-    for (const b of document.querySelectorAll('button')) {
-      const t = b.textContent || '';
-      if (!t.includes('自動選技')) continue;
-      if (b.closest('[id*="pvp" i],[class*="pvp" i],[class*="duel" i]') || (b.parentElement?.textContent || '').includes('認輸')) continue;
-      const isOn = t.includes('開') && !t.includes('關');
-      const want = S.autoPick && !window.__D2_PVP?.active;
-      if (isOn !== want) { b.click(); log('自動選技 →', want ? '開' : '關'); }
+  // 全圖吸物：把地上的掉落物（經驗、金幣、藥水、寶箱…）移到玩家腳下，讓遊戲照常撿起
+  // 全圖打（吸怪）：把離玩家太遠的怪拉到玩家周圍一圈，範圍技能就能打到全場
+  const mobAngle = new WeakMap();
+  function vacuum(st) {
+    const p = st.player;
+    if (typeof p?.x !== 'number' || typeof p?.y !== 'number') return;
+    if (S.vacuumLoot && Array.isArray(st.pickups)) {
+      for (const o of st.pickups) {
+        if (!o || o.dead || typeof o.x !== 'number') continue;
+        o.x = p.x; o.y = p.y;
+      }
+    }
+    if (S.vacuumMobs) {
+      const R = S.mobRadius;
+      const pull = (m) => {
+        if (!m || m.dead || typeof m.x !== 'number' || typeof m.y !== 'number') return;
+        const dx = m.x - p.x, dy = m.y - p.y;
+        if (dx * dx + dy * dy <= R * R) return;
+        let a = mobAngle.get(m);
+        if (a === undefined) { a = Math.random() * Math.PI * 2; mobAngle.set(m, a); }
+        const r = R * (0.5 + 0.5 * ((a * 1000) % 1)); // 分散在半徑內，不要全部疊在同一點
+        m.x = p.x + Math.cos(a) * r; m.y = p.y + Math.sin(a) * r;
+      };
+      if (Array.isArray(st.enemies)) for (const m of st.enemies) pull(m);
+      pull(st.boss);
     }
   }
 
+  // 自動選技能：升級畫面出現時，自己點選項卡。
+  // （game155 內建的「🤖 自動選技」只在 PvP 決鬥場作用，PvE 升級畫面裡那顆是隱藏且無效的，所以不用它。）
+  // 規則：依「優先關鍵字」順序找第一張包含關鍵字的卡；都沒有就選第 1 張。
+  let lastPick = 0;
+  const visible = (el) => !!el && el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden';
+  function autoPick() {
+    if (!S.autoPick || restricted()) return;
+    const now = performance.now();
+    if (now - lastPick < 400) return;
+    const cards = [...document.querySelectorAll('button')]
+      .filter((b) => visible(b) && /^\s*[1-3]\s/.test(b.textContent || '') && !b.closest('#d2t-panel'));
+    if (!cards.length) return;
+    lastPick = now;
+    const keys = String(S.pickKeys || '').split(/[,，、\s]+/).map((k) => k.trim()).filter(Boolean);
+    let pick = null;
+    for (const k of keys) { pick = cards.find((c) => c.textContent.includes(k)); if (pick) break; }
+    pick = pick || cards[0];
+    log('自動選技能 →', (pick.textContent || '').replace(/\s+/g, ' ').slice(0, 30));
+    pick.click();
+  }
+
   h.tick = () => {
-    try { syncAutoPick(); } catch {}
+    try { autoPick(); } catch (e) { log('autoPick error', e); }
     try { scan(); if (on() && anyActive()) core.tainted = true; } catch (e) { log('scan error', e); }
     try { render(); } catch {}
   };
@@ -165,6 +198,10 @@
 
   // ---------------- 按鍵 ----------------
   h.key = (e) => {
+    // 在面板輸入框打字時，不讓遊戲收到按鍵（避免打「1」被當成選第 1 張卡）
+    if (e.target?.closest?.('#d2t-panel') && e.target.tagName === 'INPUT' && e.target.type === 'text') {
+      e.stopImmediatePropagation(); return;
+    }
     if (e.key === 'F8') { S.master = !S.master; save(); e.preventDefault(); e.stopPropagation(); }
     else if (e.key === 'F9') { S.open = !S.open; save(); e.preventDefault(); e.stopPropagation(); }
   };
@@ -202,6 +239,7 @@
     ['speedMult', '移速倍率', 0.5, 3, 0.1],
     ['goldMult', '金幣倍率', 1, 20, 1],
     ['xpMult', '經驗倍率', 1, 20, 1],
+    ['mobRadius', '吸怪半徑', 40, 400, 10],
   ];
   let panel = null;
   function build() {
@@ -221,11 +259,14 @@
         <div id="d2t-body">
           <label style="display:flex;gap:6px"><input type="checkbox" data-k="god">無敵</label>
           <label style="display:flex;gap:6px"><input type="checkbox" data-k="noCd">技能無冷卻</label>
-          <label style="display:flex;gap:6px" title="使用遊戲內建的自動選技，升級時自動挑技能"><input type="checkbox" data-k="autoPick">自動選技能</label>
+          <label style="display:flex;gap:6px" title="升級時自動點選項卡"><input type="checkbox" data-k="autoPick">自動選技能</label>
+          <input type="text" data-k="pickKeys" placeholder="優先關鍵字，用逗號分隔（例：冰封球,冰霜新星）" style="width:100%;box-sizing:border-box;background:#1a140c;color:#e8d9b0;border:1px solid #8a6d3b;border-radius:4px;padding:2px 4px;margin:2px 0 4px">
+          <label style="display:flex;gap:6px" title="地上的經驗、金幣、物品全部吸到腳下"><input type="checkbox" data-k="vacuumLoot">全圖吸物</label>
+          <label style="display:flex;gap:6px" title="把遠處的怪拉到身邊，範圍技能打全場"><input type="checkbox" data-k="vacuumMobs">全圖打（吸怪）</label>
           ${sliders.map(([k, n, a, b, s]) => `
             <div style="margin-top:4px">${n} <span data-v="${k}"></span>
             <input type="range" data-k="${k}" min="${a}" max="${b}" step="${s}" style="width:100%"></div>`).join('')}
-          <button id="d2t-reset" style="${btn};margin-top:6px;width:100%">倍率全部重設為 1</button>
+          <button id="d2t-reset" style="${btn};margin-top:6px;width:100%">倍率全部重設</button>
         </div>
         <div style="display:flex;gap:4px;margin-top:6px">
           <button id="d2t-hot" style="${btn}" title="重新載入修改器程式，不用重新整理遊戲（先抓本機，失敗改抓 GitHub）">↻ 熱更新</button>
@@ -235,16 +276,16 @@
           <span>v${VERSION}</span><span id="d2t-msg" style="color:#d4a017"></span></div>
       </div>`;
     panel.querySelector('#d2t-head').onclick = (e) => { e.stopPropagation(); S.open = !S.open; save(); };
-    panel.querySelector('#d2t-reset').onclick = () => { for (const [k] of sliders) S[k] = 1; save(); };
+    panel.querySelector('#d2t-reset').onclick = () => { for (const [k] of sliders) S[k] = DEFAULTS[k]; save(); };
     panel.querySelector('#d2t-hot').onclick = () => hotReload('auto');
     panel.querySelector('#d2t-hot-gh').onclick = () => hotReload('github');
     panel.addEventListener('input', (e) => {
       const k = e.target.dataset.k; if (!k) return;
-      S[k] = e.target.type === 'checkbox' ? e.target.checked : parseFloat(e.target.value);
+      S[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.type === 'text' ? e.target.value : parseFloat(e.target.value);
       save();
     });
     // 點面板時不要讓遊戲收到滑鼠／鍵盤事件
-    for (const ev of ['keydown', 'mousedown', 'pointerdown', 'click', 'wheel'])
+    for (const ev of ['keydown', 'keyup', 'keypress', 'mousedown', 'pointerdown', 'click', 'wheel'])
       panel.addEventListener(ev, (e) => e.stopPropagation());
     document.documentElement.appendChild(panel);
   }
@@ -258,7 +299,7 @@
       const k = el.dataset.k;
       if (el.type === 'checkbox') el.checked = !!S[k]; else el.value = S[k];
     }
-    for (const el of panel.querySelectorAll('[data-v]')) el.textContent = `×${S[el.dataset.v]}`;
+    for (const el of panel.querySelectorAll('[data-v]')) el.textContent = el.dataset.v === 'mobRadius' ? `${S.mobRadius}` : `×${S[el.dataset.v]}`;
     panel.querySelector('#d2t-body').style.opacity = S.master ? '1' : '.4';
     const live = st && !restricted() && S.master;
     const stEl = panel.querySelector('#d2t-status');

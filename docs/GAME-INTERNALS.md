@@ -1,0 +1,68 @@
+# 遊戲內部結構筆記
+
+逆向自 `diablo.game155.com/play/` 的打包程式（2026-12-12，前端版本 20261105.3 + game155 修改）。
+檔名帶 hash，改版後會變；以下欄位名稱是執行時期的物件屬性，相對穩定。
+
+## 技術棧
+
+- PixiJS v8（WebGL / WebGPU），Vite 打包，介面是 DOM。
+- 遊戲邏輯主要在 `/assets/itemArt-*-pvp-rules-v1.js`（約 1 MB）。
+- game155 額外腳本：`/online-sync.js`（雲端存檔、聊天、拍賣）、`/pvp-client.js`、`/challenge-client.js`、`/d2-item-art.js`。
+- 頁面沒有 CSP，`new Function` 可用。
+
+## 遊戲狀態物件（`core.state`）
+
+不是全域變數。遊戲每幀以它為 key 呼叫 `WeakMap.prototype.set`（例：`WS.set(state, state.time)`）。
+判斷條件：有 `time`(number)、`player`(object)、`player.maxLife`。
+
+已確認的欄位：
+
+| 欄位 | 說明 |
+|---|---|
+| `player.life` / `player.maxLife` | 玩家血量 |
+| `player.speed` | 移動速度；遊戲會用 `speed *= 比例` 調整 |
+| `player.level` | 等級 |
+| `held` | 技能陣列，每幀 `state.held = loadout.skills` 指派；元素 `{id, level, cooldown}` |
+| `pickups` | 掉落物陣列；元素 `{kind: 'xp'|'gold'|'chest'|'scroll'|..., value, x, y, dead}` |
+| `enemies` | 怪物陣列 |
+| `boss` | 目前的 boss |
+| `merc` | 傭兵（`merc.player` 也有 `life`/`resist`，**不是敵人**） |
+| `missiles` / `projectiles` / `hostiles` | 投射物，內含 `follow` / `caster` / `owner` 參照 |
+| `gold` | 本局金幣 |
+| `gemCount` | 場上經驗寶石數；≥250 時會合併 |
+| `save.challenge`, `_inChallengeSandbox` | 挑戰模式旗標 |
+
+## 公式
+
+- **技能冷卻**（`vOe`）：`o.cooldown -= dt`，`cooldown <= 0` 時施放，施放後設為
+  `P4[id].cooldown(level) * castSpeedMult`。
+- **對怪傷害**：`a = s * ... * t.resist * (t.damageTaken ?? 1) * (t.doom ?? 1)`；
+  擊殺判定也乘 `t.doom`，所以放大 `doom` 不會產生「血量 ≤0 卻沒死」的怪。
+- **撿金幣**：`state.gold += o.value * (player.goldGain + ...)`。
+- **經驗**：撿到 `kind === 'xp'` 的掉落物時加 `value`。PvP 中另乘 `window.__D2_PVP.xpMult`。
+
+## 存檔
+
+- `localStorage['d2-survivors/save/v1']`，JSON，含 `gold`、`stashTabs` 等。
+- `seal` = HMAC-SHA256(key, JSON.stringify({...save, seal: undefined}))
+  - 一般：`d2s/save-seal/1:Rakanishu-Bishibosh-Coldcrow-Griswold-Pindleskin`
+  - 專家模式：`d2s/save-seal/hc/1:Blood-Raven-Treehead-Woodfist-Coldworm-Andariel`
+- `online-sync.js` 會掛勾 `localStorage.setItem`，寫入後上傳 `/api/save`；同一帳號只允許一個分頁登入。
+
+## API（game155）
+
+`/api/save`、`/api/auth/login-or-register`、`/api/leaderboard`、`/api/report`、
+`/api/market/*`、`/api/pvp/{status,claim-rewards,leaderboard}`、
+`/api/challenge/{status,start,checkpoint,complete,abandon,claim-rewards}`。
+
+## 升級畫面（DOM）
+
+- 選項卡是 `<button>`，文字以 `1 `／`2 `／`3 ` 開頭，後接技能名稱與說明；可直接 `.click()`。
+- 下方 `重抽 (R)`、`跳過 (X)`、`排除 (B)` 按鈕；提示文字「按1–3或點擊來選擇」。
+- game155 的「🤖 自動選技」按鈕有兩顆：升級畫面裡那顆是隱藏的，PvP 決鬥場 HUD 裡那顆才有作用。
+
+## 全域旗標
+
+- `window.__D2_PVP.active`：PvP 決鬥中。
+- `window.__D2_CHALLENGE.active`：挑戰模式中。
+- `globalThis.d2Game`：部分情況下存在（`save`、`_inChallengeSandbox`）。
