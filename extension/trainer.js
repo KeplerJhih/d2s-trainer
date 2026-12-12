@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.5.0';
+  const VERSION = '0.5.1';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -174,8 +174,11 @@
     if (!S.autoPick || restricted()) return;
     const now = performance.now();
     if (now - lastPick < 400) return;
-    const cards = [...document.querySelectorAll('button')]
-      .filter((b) => visible(b) && /^\s*[1-3]\s/.test(b.textContent || '') && !b.closest('#d2t-panel'));
+    // 卡片的 textContent 是「1屍爆等級6至7…」，數字和名稱之間沒有空白，所以不能要求空白；
+    // 另外要求畫面上有可見的「重抽」按鈕，確定是在升級畫面
+    const btns = [...document.querySelectorAll('button')].filter((b) => visible(b) && !b.closest('#d2t-panel'));
+    if (!btns.some((b) => (b.textContent || '').includes('重抽'))) return;
+    const cards = btns.filter((b) => /^\s*[1-3](?![\d/])/.test(b.textContent || ''));
     if (!cards.length) return;
     lastPick = now;
     const keys = String(S.pickKeys || '').split(/[,，、\s]+/).map((k) => k.trim()).filter(Boolean);
@@ -208,23 +211,35 @@
 
   // ---------------- 熱更新 ----------------
   // 來源：擴充功能本機檔（git pull 後的版本）→ 失敗就改抓 GitHub
+  // 「↻ 熱更新」同時抓本機和 GitHub，載入版本號比較新的那份（避免本機沒 git pull 時被降版）
+  const verOf = (code) => (code.match(/const VERSION = '([^']+)'/) || [])[1] || '0';
+  const newer = (a, b) => {
+    const x = a.split('.').map(Number), y = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+    return false;
+  };
+  async function getCode(u) {
+    const isApi = u.startsWith('https://api.github.com/');
+    const r = await fetch(isApi ? u : u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(),
+      isApi ? { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw' } } : { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.text();
+  }
   async function hotReload(source) {
     const local = document.documentElement.dataset.d2tSrc; // 由擴充功能的 bridge.js 寫入
-    const urls = source === 'github' ? [RAW_URL] : [local, RAW_URL].filter(Boolean);
-    for (const u of urls) {
-      try {
-        const isApi = u.startsWith('https://api.github.com/');
-        const r = await fetch(isApi ? u : u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(),
-          isApi ? { cache: 'no-store', headers: { Accept: 'application/vnd.github.raw' } } : { cache: 'no-store' });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        const code = await r.text();
-        const before = core.version;
-        new Function(code)();
-        flash(`已熱更新：v${before} → v${core.version}（${u.startsWith('http') ? 'GitHub' : '本機'}）`);
-        return;
-      } catch (e) { log('熱更新失敗', u, e); }
-    }
-    flash('熱更新失敗，請看 console');
+    const srcs = source === 'github' ? [['GitHub', RAW_URL]] : [['本機', local], ['GitHub', RAW_URL]].filter((x) => x[1]);
+    const got = [];
+    await Promise.all(srcs.map(async ([name, u]) => {
+      try { const code = await getCode(u); got.push({ name, code, ver: verOf(code) }); }
+      catch (e) { log('熱更新來源失敗', name, e); }
+    }));
+    if (!got.length) { flash('熱更新失敗，請看 console'); return; }
+    const best = got.reduce((a, b) => (newer(b.ver, a.ver) ? b : a));
+    const before = core.version;
+    try { new Function(best.code)(); }
+    catch (e) { log('熱更新執行失敗', e); flash('熱更新失敗，請看 console'); return; }
+    const note = got.length > 1 ? `（${got.map((g) => g.name + ' v' + g.ver).join('、')}，用 ${best.name}）` : `（${best.name}）`;
+    flash(`已熱更新：v${before} → v${core.version}${note}`);
   }
   function flash(msg) {
     log(msg);
