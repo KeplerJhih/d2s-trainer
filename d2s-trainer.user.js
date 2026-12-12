@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.10.2
+// @version      0.10.3
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.10.2';
+  const VERSION = '0.10.3';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -277,16 +277,19 @@
     // 選單：恐懼N-1（重打上一階）／恰西的商品／俠盜營地；第一項在畫面約 61% 高（正中央只是統計文字，點了沒反應）。
     // 判斷：恐懼層級、已滿 600 秒、遊戲時間停住超過 2 秒 → 每 1.5 秒點一次第一項，直到新的一局開始。
     // 不能用 !info.cleared 排除：波次模式中途的小頭目（例：The Smith）死掉也會讓 cleared 變 true；改成只排除已進傳送門。
+    // 只有時間真的停住才攔截：boss 剛好在 9:59 打死時 state.time 會繼續走（超過 600），這時要照常走去傳送門。
     if (st.terror && !info.entered && st.time - (st.killsFrom ?? st.time) >= 600) {
       const now2 = Date.now();
       if (st.time !== info.lastTime) { info.lastTime = st.time; info.frozenSince = now2; }
-      else if (now2 - info.frozenSince > 2000 && now2 - lastEnter > 1500) {
-        lastEnter = now2;
-        clickAt(innerWidth / 2, innerHeight * 0.61);
-        info.failClicks = (info.failClicks || 0) + 1;
-        if (info.failClicks === 1 || info.failClicks % 5 === 0) log(`恐懼層級逾時：點「重打上一階」（第 ${info.failClicks} 次）`);
+      else if (now2 - info.frozenSince > 2000) {
+        if (now2 - lastEnter > 1500) {
+          lastEnter = now2;
+          clickAt(innerWidth / 2, innerHeight * 0.61);
+          info.failClicks = (info.failClicks || 0) + 1;
+          if (info.failClicks === 1 || info.failClicks % 5 === 0) log(`恐懼層級逾時：點「重打上一階」（第 ${info.failClicks} 次）`);
+        }
+        return;
       }
-      return;
     }
 
     if (!info.cleared) return;
