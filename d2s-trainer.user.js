@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.8.1
+// @version      0.9.0
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.8.1';
+  const VERSION = '0.9.0';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -42,7 +42,7 @@
   // ---------------- 設定 ----------------
   const DEFAULTS = {
     master: true, god: false, noCd: false, cdMult: 1,
-    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false, pickKeys: '', vacuumLoot: false, vacuumMobs: false, mobRadius: 120, timeScale: 1,
+    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false, pickKeys: '', vacuumLoot: false, vacuumMobs: false, mobRadius: 120, timeScale: 1, autoNext: false,
   };
   let S;
   try { S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('d2t:settings') || '{}')); }
@@ -179,6 +179,66 @@
     }
   }
 
+  // 自動進入下一關：
+  // 一般章節打完 boss 會倒數 5 秒自動換章；恐懼層級（terror）和最後一章打完後不倒數，
+  // 只出現紅色傳送門（回城），要走進去並站著不動一下才會進入。這裡把玩家移到傳送門上。
+  // 找傳送門的順序：上次找到的路徑 → 往下 3 層搜尋 portal 物件 → state.missiles 裡的 redportal 動畫。
+  // 小偷（金幣妖）逃跑也會開紅色傳送門，場上有活著的小偷時不動作。
+  const isPortal = (v) => !!v && typeof v === 'object' && typeof v.reached === 'function' &&
+    !!v.entry && typeof v.x === 'number' && typeof v.y === 'number';
+  const seenPortalKeys = new Set();
+  let portalPath = null, lastDeep = 0;
+  const getPath = (root, path) => path.reduce((o, k) => (o == null ? o : o[k]), root);
+  function findPortal(st) {
+    if (Array.isArray(st.enemies) && st.enemies.some((m) => m && m.thief && !m.dead)) return null;
+    if (portalPath) { const v = getPath(st, portalPath); if (isPortal(v)) return v; }
+    const now = performance.now();
+    if (now - lastDeep > 1000 * (S.timeScale || 1)) {
+      lastDeep = now;
+      const seen = new WeakSet();
+      let found = null;
+      const walk = (v, depth, path) => {
+        if (found || !v || typeof v !== 'object' || seen.has(v) || depth > 3) return;
+        if (v instanceof Node || v === window || v === st.player || v === st.art) return;
+        seen.add(v);
+        if (depth > 0 && isPortal(v)) { found = { v, path }; return; }
+        if ('course' in v && 'portal' in v) return; // 小偷的逃跑路線
+        const keys = Array.isArray(v) ? v.map((_, i) => i) : Object.keys(v);
+        if (keys.length > 2000) return;
+        for (const k of keys) { let x; try { x = v[k]; } catch { continue; } walk(x, depth + 1, path.concat(k)); }
+      };
+      walk(st, 0, []);
+      if (found) {
+        const key = found.path.join('.');
+        if (!seenPortalKeys.has(key)) { seenPortalKeys.add(key); log('發現傳送門 state.' + key, Math.round(found.v.x), Math.round(found.v.y)); }
+        portalPath = found.path.every((k) => typeof k === 'string') ? found.path : null;
+        return found.v;
+      }
+    }
+    // 退路：傳送門的動畫會放進 state.missiles（anim 是 art.missiles.redportal）
+    const art = st.art?.missiles?.redportal;
+    if (art && Array.isArray(st.missiles)) {
+      const m = st.missiles.find((x) => x && !x.dead && x.anim === art && typeof x.x === 'number');
+      if (m) {
+        if (!seenPortalKeys.has('missiles')) { seenPortalKeys.add('missiles'); log('發現傳送門（missiles.redportal）', Math.round(m.x), Math.round(m.y)); }
+        return m;
+      }
+    }
+    return null;
+  }
+
+  let lastNext = 0;
+  function autoNext() {
+    if (!S.autoNext || restricted()) return;
+    const now = performance.now();
+    if (now - lastNext < 200) return;
+    lastNext = now;
+    const st = core.state;
+    if (!st?.player || typeof st.player.x !== 'number' || st.player.dead) return;
+    const pt = findPortal(st);
+    if (pt) { st.player.x = pt.x; st.player.y = pt.y; }
+  }
+
   // 自動選技能：升級畫面出現時，自己點選項卡。
   // （game155 內建的「🤖 自動選技」只在 PvP 決鬥場作用，PvE 升級畫面裡那顆是隱藏且無效的，所以不用它。）
   // 規則：依「優先關鍵字」順序找第一張包含關鍵字的卡；都沒有就選第 1 張。
@@ -206,6 +266,7 @@
 
   h.tick = () => {
     try { autoPick(); } catch (e) { log('autoPick error', e); }
+    try { autoNext(); } catch (e) { log('autoNext error', e); }
     try { scan(); if (on() && anyActive()) core.tainted = true; } catch (e) { log('scan error', e); }
     try { render(); } catch {}
   };
@@ -350,6 +411,7 @@
           <label style="display:flex;gap:6px"><input type="checkbox" data-k="noCd">技能無冷卻</label>
           <label style="display:flex;gap:6px" title="升級時自動點選項卡"><input type="checkbox" data-k="autoPick">自動選技能</label>
           <input type="text" data-k="pickKeys" placeholder="優先關鍵字，用逗號分隔（例：冰封球,冰霜新星）" style="width:100%;box-sizing:border-box;background:#1a140c;color:#e8d9b0;border:1px solid #8a6d3b;border-radius:4px;padding:2px 4px;margin:2px 0 4px">
+          <label style="display:flex;gap:6px" title="恐懼層級、最後一章打完 boss 不會倒數，自動走進紅色傳送門（站著不動才會進入）"><input type="checkbox" data-k="autoNext">自動進傳送門</label>
           <label style="display:flex;gap:6px" title="地上的經驗、金幣、物品全部吸到腳下"><input type="checkbox" data-k="vacuumLoot">全圖吸物</label>
           <label style="display:flex;gap:6px" title="把遠處的怪拉到身邊，範圍技能打全場"><input type="checkbox" data-k="vacuumMobs">全圖打（吸怪）</label>
           ${sliders.map(([k, n, a, b, s]) => `

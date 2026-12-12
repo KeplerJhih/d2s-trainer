@@ -48,7 +48,10 @@
 - 進入條件：在門上且 `player.stillFor > 0`，`entry.stood` 累積到 1。
 - 小偷（金幣妖）逃跑路線也會建一個傳送門，存在小偷物件的 `portal` 欄位。
 - HUD 的 `portalTo` 顯示傳送門目的地。
-- 打完 boss 後畫面下方會倒數，時間到自動進下一章（不必走進傳送門）。
+- 一般章節打完 boss 會倒數 5 秒（`Rue()`）自動進下一章。
+- `sx(e) = !e.tristram && (!!e.terror || e.act === 最後一章 && !e.farm)` 成立時（恐懼層級、最後一章）**不倒數**，
+  傳送門目的地是城鎮（`Rogue Encampment` … `Harrogath`），必須走進去。
+- 傳送門建立時會把兩個動畫物件推進 `state.missiles`，`anim` 為 `state.art.missiles.redportal` / `redportal.glow`。
 - 實機時章節傳送門**不在** `state` 第一層，確切位置未查明。
 
 ## HUD
