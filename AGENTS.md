@@ -49,7 +49,7 @@ update.sh / update.bat    給使用者 git pull 用
   修改器自己的節流計時也會跟著變快，寫新的節流時要記得。
 - **取得遊戲狀態**：遊戲每幀用狀態物件當 `WeakMap` key，掛勾 `WeakMap.prototype.set` 撈出來（`core.state`）。
 - **熱更新來源**：本機（`data-d2t-src`）→ GitHub API（`api.github.com/.../contents/...?ref=main`）。
-  不要改用 raw.githubusercontent.com，它有約 5 分鐘 CDN 快取。
+  不要改用 raw.githubusercontent.com，它有約 5 分鐘 CDN 快取。GitHub API 也有約 60 秒快取，push 後等一分鐘再熱更新。
 
 ## 不能拿掉的安全閥
 

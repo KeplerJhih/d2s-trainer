@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.9.6';
+  const VERSION = '0.9.7';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -269,31 +269,31 @@
       if (pt.entry?.called) info.entered = true;
       else if (onIt) { info.onSince = info.onSince || t; if (t - info.onSince > 1200) info.entered = true; }
       else info.onSince = 0;
-      if (info.entered) { nextArmedUntil = t + 30000; log('已進傳送門，開始按「下一階」'); }
+      if (info.entered) { info.enteredAt = t; nextArmedUntil = t + 30000; log('已進傳送門，準備點「下一階」'); }
     }
     if (pt && !info.entered) { st.player.x = pt.x; st.player.y = pt.y; return; }
-    // 結算畫面（「恐懼第 N 階已完成」）畫在 canvas 上，沒有 DOM 按鈕；畫面提示「Enter：下一階」。
-    // 遊戲在 window 上用 capture 監聽 keydown 並看 e.code，所以送 code: 'Enter' 的合成事件。
-    if (info.entered && t < nextArmedUntil && t - lastEnter > 800) {
-      const a = document.activeElement;
-      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) {
-        if (a.value || a.textContent) return; // 正在打字（例如聊天）時不送
-        a.blur(); // 空的輸入框搶走焦點會讓遊戲忽略按鍵，先移開
-      }
+    // 結算畫面（「恐懼第 N 階已完成」）畫在 canvas 上，沒有 DOM 按鈕。
+    // 實測 Enter（連真實按鍵）都沒反應，滑鼠點「下一階」才有效；「下一階」是選單第一項，位置在畫面正中央。
+    // 進門 1.5 秒後開始，每 1 秒點一次畫面中央，直到新的一局開始（抓到新狀態）或 30 秒逾時。
+    if (info.entered && t < nextArmedUntil && t - (info.enteredAt || t) > 1500 && t - lastEnter > 1000) {
       lastEnter = t;
-      pressKey('Enter', 'Enter', 13);
-      info.enterCount = (info.enterCount || 0) + 1;
-      if (info.enterCount === 1 || info.enterCount % 5 === 0) log(`自動下一階：送出 Enter（第 ${info.enterCount} 次）`);
+      clickAt(innerWidth / 2, innerHeight / 2);
+      info.clickCount = (info.clickCount || 0) + 1;
+      if (info.clickCount === 1 || info.clickCount % 5 === 0) log(`自動下一階：點擊畫面中央（第 ${info.clickCount} 次）`);
     }
   }
   let nextArmedUntil = 0, lastEnter = 0;
-  function pressKey(key, code, keyCode) {
-    for (const type of ['keydown', 'keyup']) {
-      const ev = new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true });
-      Object.defineProperty(ev, 'keyCode', { get: () => keyCode });
-      Object.defineProperty(ev, 'which', { get: () => keyCode });
-      (document.querySelector('canvas') || document).dispatchEvent(ev); // canvas → document → window 都收得到
-    }
+  // 在畫面座標 (x, y) 模擬一次滑鼠點擊（pointer + mouse + click 都送，給 PixiJS 或 DOM 處理）
+  function clickAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    if (!el || el.closest('#d2t-panel') || el.closest('input,textarea,[contenteditable]')) return;
+    const base = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, view: window };
+    const p = { ...base, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...p, buttons: 1 }));
+    el.dispatchEvent(new MouseEvent('mousedown', { ...base, buttons: 1 }));
+    el.dispatchEvent(new PointerEvent('pointerup', { ...p, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent('mouseup', { ...base, buttons: 0 }));
+    el.dispatchEvent(new MouseEvent('click', { ...base, buttons: 0 }));
   }
 
   // 自動選技能：升級畫面出現時，自己點選項卡。
