@@ -45,6 +45,8 @@ update.sh / update.bat    給使用者 git pull 用
   熱更新會重新執行整份檔案，只替換 `core.h` 和面板。
   - 新增功能時，把邏輯寫成 `h.xxx` 處理函式；**不要**在 `if (!core.installed)` 區塊外重複掛全域勾子。
   - `wrap(obj, key, kind)` 的 getter/setter 會即時查 `core.h[kind]`，所以改 `h[kind]` 就能改行為。
+- **遊戲速度**：`performance.now` / `requestAnimationFrame` 被換成 `core.vnow` 虛擬時鐘（`core.timeInstalled`），
+  修改器自己的節流計時也會跟著變快，寫新的節流時要記得。
 - **取得遊戲狀態**：遊戲每幀用狀態物件當 `WeakMap` key，掛勾 `WeakMap.prototype.set` 撈出來（`core.state`）。
 - **熱更新來源**：本機（`data-d2t-src`）→ GitHub API（`api.github.com/.../contents/...?ref=main`）。
   不要改用 raw.githubusercontent.com，它有約 5 分鐘 CDN 快取。

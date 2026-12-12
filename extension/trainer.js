@@ -1,7 +1,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.6.0';
+  const VERSION = '0.7.0';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -28,7 +28,7 @@
   // ---------------- 設定 ----------------
   const DEFAULTS = {
     master: true, god: false, noCd: false, cdMult: 1,
-    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false, pickKeys: '', vacuumLoot: false, vacuumMobs: false, mobRadius: 120,
+    dmgMult: 1, speedMult: 1, goldMult: 1, xpMult: 1, open: false, autoPick: false, pickKeys: '', vacuumLoot: false, vacuumMobs: false, mobRadius: 120, timeScale: 1,
   };
   let S;
   try { S = Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem('d2t:settings') || '{}')); }
@@ -46,7 +46,7 @@
   };
   const on = () => S.master && !restricted();
   const mult = (m) => (on() ? m : 1);
-  const anyActive = () => S.god || S.noCd || S.vacuumLoot || S.vacuumMobs || S.cdMult !== 1 || S.dmgMult !== 1 ||
+  const anyActive = () => S.god || S.noCd || S.vacuumLoot || S.vacuumMobs || S.timeScale !== 1 || S.cdMult !== 1 || S.dmgMult !== 1 ||
     S.speedMult !== 1 || S.goldMult !== 1 || S.xpMult !== 1;
 
   // ---------------- 欄位包裝（取值／設值交給 core.h 的 kind 處理）----------------
@@ -196,6 +196,12 @@
   };
 
   // ---------------- 天梯攔截 ----------------
+  // ---------------- 遊戲速度 ----------------
+  // 遊戲（PixiJS ticker）用 performance.now() 和 requestAnimationFrame 的時間戳算每幀經過時間。
+  // 把兩者換成「虛擬時鐘」：真實時間每過 1ms，虛擬時間走 timeScale ms，整個遊戲（關卡計時、生怪、
+  // 移動、技能）就一起變快。PvP／挑戰模式強制 1 倍。
+  h.timeScale = () => (on() ? S.timeScale : 1);
+
   // ---------------- 金幣修改 ----------------
   // 本局金幣：state.gold（打怪撿到的錢，結算時才會進存檔）
   // 存檔金幣：localStorage 的 d2-survivors/save/v1，附 HMAC-SHA256 簽章（seal），金鑰寫在遊戲前端
@@ -307,6 +313,7 @@
     ['goldMult', '金幣倍率', 1, 20, 1],
     ['xpMult', '經驗倍率', 1, 20, 1],
     ['mobRadius', '吸怪半徑', 40, 400, 10],
+    ['timeScale', '遊戲速度', 1, 5, 0.25],
   ];
   let panel = null;
   function build() {
@@ -442,6 +449,25 @@
       configurable: true,
       get: () => ({ version: core.version, state: core.state, settings: core.S, tainted: core.tainted, restricted: restricted() }),
     });
+  }
+
+  if (!core.timeInstalled) {
+    core.timeInstalled = true;
+    const realNow = performance.now.bind(performance);
+    let lastReal = realNow(), virt = lastReal;
+    const vnow = () => {
+      const r = realNow();
+      let k = 1;
+      try { k = core.h.timeScale?.() || 1; } catch {}
+      // 單次最多推進 250ms 真實時間，避免切回分頁時一次跳太多
+      virt += Math.min(r - lastReal, 250) * k;
+      lastReal = r;
+      return virt;
+    };
+    core.vnow = vnow;
+    performance.now = vnow;
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => raf(() => cb(vnow()));
   }
 
   core.version = VERSION;

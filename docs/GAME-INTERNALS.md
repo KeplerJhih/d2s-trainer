@@ -41,6 +41,12 @@
 - **撿金幣**：`state.gold += o.value * (player.goldGain + ...)`。
 - **經驗**：撿到 `kind === 'xp'` 的掉落物時加 `value`。PvP 中另乘 `window.__D2_PVP.xpMult`。
 
+## HUD
+
+- 畫面下方中間那條金色進度條是 D2 的「耐力條」位置，這裡拿來顯示**本章進度**：
+  寬度 = `1 - actProgress`，縮到底就出 boss（`nextBoss`）。HUD 資料由每幀的 view model 傳入，
+  `actProgress` 的計算來源尚未找到（只在 HUD `update()` 被讀取）。
+
 ## 存檔
 
 - `localStorage['d2-survivors/save/v1']`，JSON，含 `gold`、`stashTabs` 等。
