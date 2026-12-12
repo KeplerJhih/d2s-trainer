@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.9.5
+// @version      0.9.6
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.9.5';
+  const VERSION = '0.9.6';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -237,8 +237,9 @@
     let box = replay.parentElement;
     while (box && box !== document.body && ![...box.querySelectorAll('button')].some((b) => /^\s*普通/.test(b.textContent || ''))) box = box.parentElement;
     if (!box || box === document.body) return null;
+    // 清單裡有空白欄位（也是 button，沒有文字），點到會直接關閉選單，要排除
     const cands = [...box.querySelectorAll('button')].filter((b) => all.includes(b) && b !== replay &&
-      !/^\s*(普通|惡夢|地獄|重玩|第.章|關閉)/.test(b.textContent || ''));
+      (b.textContent || '').trim().length > 0 && !/^\s*(普通|惡夢|地獄|重玩|第.章|關閉)/.test(b.textContent || ''));
     return cands[cands.length - 1] || null;
   }
 
