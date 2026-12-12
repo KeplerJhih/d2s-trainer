@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.2.1
+// @version      0.2.2
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -43,8 +43,9 @@
         k.player && typeof k.player === 'object' && 'maxLife' in k.player) {
       state = k;
       tainted = false;
-      log('抓到遊戲狀態', Object.keys(k));
-      log('玩家欄位', Object.keys(k.player));
+      log('抓到遊戲狀態 keys: ' + Object.keys(k).join(','));
+      log('玩家欄位 keys: ' + Object.keys(k.player).join(','));
+      reported = false;
     }
     return origSet.call(this, k, v);
   };
@@ -126,29 +127,33 @@
   const isSkill = (o) => o && typeof o === 'object' && 'id' in o && 'level' in o && 'cooldown' in o;
   const isMonster = (o) => o && typeof o === 'object' && 'life' in o && 'resist' in o && o !== state?.player;
   let reported = false;
+  let lastWalk = 0;
   function scan() {
     if (!state) return;
     patchPlayer(state.player);
-    const pools = [state, state.player, state.held];
+    // 每 0.5 秒深度走訪一次狀態物件（最多 4 層），找技能與怪物
+    const now = performance.now();
+    if (now - lastWalk < 500) return;
+    lastWalk = now;
     let nSkill = 0, nMon = 0;
-    const seen = new Set();
-    for (const pool of pools) {
-      if (!pool || typeof pool !== 'object') continue;
-      for (const k of Object.keys(pool)) {
-        let v; try { v = pool[k]; } catch { continue; }
-        const arr = Array.isArray(v) ? v : (v instanceof Set || v instanceof Map) ? [...v.values()] : null;
-        if (!arr || seen.has(v)) continue;
-        seen.add(v);
-        for (const it of arr) {
-          if (isSkill(it)) { patchSkill(it); nSkill++; }
-          else if (isMonster(it)) { patchMonster(it); nMon++; }
-          else if (isSkill(it?.skill)) { patchSkill(it.skill); nSkill++; }
-        }
-      }
-    }
-    if (!reported && (nSkill || nMon)) {
+    const paths = new Set();
+    const seen = new WeakSet();
+    const walk = (v, depth, path) => {
+      if (!v || typeof v !== 'object' || seen.has(v) || depth > 4) return;
+      if (v instanceof Node || v === window) return;
+      seen.add(v);
+      if (v !== state && isSkill(v)) { patchSkill(v); nSkill++; paths.add('技能@' + path); return; }
+      if (depth > 0 && isMonster(v)) { patchMonster(v); nMon++; paths.add('怪物@' + path.replace(/\[\d+\]/g, '[]')); return; }
+      const it = Array.isArray(v) ? v.map((x, i) => [i, x])
+        : (v instanceof Map || v instanceof Set) ? [...v.values()].map((x, i) => [i, x])
+        : Object.keys(v).map((k) => { try { return [k, v[k]]; } catch { return [k, null]; } });
+      if (it.length > 3000) return;
+      for (const [k, x] of it) walk(x, depth + 1, typeof k === 'number' ? path + '[' + k + ']' : path + '.' + k);
+    };
+    walk(state, 0, 'state');
+    if (!reported) {
       reported = true;
-      log(`技能 ${nSkill} 個、怪物 ${nMon} 隻已接管`);
+      log(`技能 ${nSkill} 個、怪物 ${nMon} 隻已接管｜位置: ` + [...paths].slice(0, 12).join(' , '));
     }
   }
 
