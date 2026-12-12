@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.9.0
+// @version      0.9.1
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.9.0';
+  const VERSION = '0.9.1';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -128,7 +128,7 @@
 
   // ---------------- 掃描 ----------------
   let reported = false;
-  h.onState = () => { reported = false; };
+  h.onState = () => { reported = false; nextArmedUntil = 0; autoNext.logged = false; };
   function scan() {
     const st = core.state;
     if (!st) return;
@@ -236,7 +236,30 @@
     const st = core.state;
     if (!st?.player || typeof st.player.x !== 'number' || st.player.dead) return;
     const pt = findPortal(st);
-    if (pt) { st.player.x = pt.x; st.player.y = pt.y; }
+    if (pt) {
+      st.player.x = pt.x; st.player.y = pt.y;
+      nextArmedUntil = Date.now() + 20000; // 進門後 20 秒內負責按「下一階」
+      return;
+    }
+    // 結算畫面（「恐懼第 N 階已完成」）是畫在 canvas 上的，沒有 DOM 按鈕；畫面提示「Enter：下一階」。
+    // 傳送門消失後（= 已進門），每 0.8 秒送一次 Enter，直到新的一局開始（抓到新狀態）或 20 秒逾時。
+    const t = Date.now();
+    if (t < nextArmedUntil && t - lastEnter > 800) {
+      const a = document.activeElement;
+      if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return; // 正在打字（例如聊天）時不送
+      lastEnter = t;
+      pressKey('Enter', 'Enter', 13);
+      if (!autoNext.logged) { autoNext.logged = true; log('自動下一階：送出 Enter'); }
+    }
+  }
+  let nextArmedUntil = 0, lastEnter = 0;
+  function pressKey(key, code, keyCode) {
+    for (const type of ['keydown', 'keyup']) {
+      const ev = new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true });
+      Object.defineProperty(ev, 'keyCode', { get: () => keyCode });
+      Object.defineProperty(ev, 'which', { get: () => keyCode });
+      document.dispatchEvent(ev);
+    }
   }
 
   // 自動選技能：升級畫面出現時，自己點選項卡。
@@ -411,7 +434,7 @@
           <label style="display:flex;gap:6px"><input type="checkbox" data-k="noCd">技能無冷卻</label>
           <label style="display:flex;gap:6px" title="升級時自動點選項卡"><input type="checkbox" data-k="autoPick">自動選技能</label>
           <input type="text" data-k="pickKeys" placeholder="優先關鍵字，用逗號分隔（例：冰封球,冰霜新星）" style="width:100%;box-sizing:border-box;background:#1a140c;color:#e8d9b0;border:1px solid #8a6d3b;border-radius:4px;padding:2px 4px;margin:2px 0 4px">
-          <label style="display:flex;gap:6px" title="恐懼層級、最後一章打完 boss 不會倒數，自動走進紅色傳送門（站著不動才會進入）"><input type="checkbox" data-k="autoNext">自動進傳送門</label>
+          <label style="display:flex;gap:6px" title="恐懼層級、最後一章打完 boss 不會倒數：自動走進紅色傳送門（站著不動才會進入），結算畫面自動按「下一階」"><input type="checkbox" data-k="autoNext">自動進傳送門＋下一階</label>
           <label style="display:flex;gap:6px" title="地上的經驗、金幣、物品全部吸到腳下"><input type="checkbox" data-k="vacuumLoot">全圖吸物</label>
           <label style="display:flex;gap:6px" title="把遠處的怪拉到身邊，範圍技能打全場"><input type="checkbox" data-k="vacuumMobs">全圖打（吸怪）</label>
           ${sliders.map(([k, n, a, b, s]) => `
