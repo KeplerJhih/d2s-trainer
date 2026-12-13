@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.10.4
+// @version      0.10.5
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.10.4';
+  const VERSION = '0.10.5';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -265,6 +265,23 @@
       }
       return;
     }
+    // 逾時重打的退路（逾時點擊後 90 秒內才啟動）：逾時畫面的選單位置不固定，點 61% 可能點到「恰西的商品」。
+    // 1) 商店（DOM）開著 → 按關閉，遊戲會回營地。
+    // 2) 在營地（看得到「登出」按鈕）且傳送點選單沒開 → 點營地傳送點（1080×795 實測約 43.5% / 30.8%），
+    //    選單打開後由上面的 findTierButton 選最新階層。
+    if (Date.now() - failAt < 90000) {
+      const t = Date.now();
+      const close = [...document.querySelectorAll('button.store-button.panel-close')].find(visible);
+      if (close) {
+        if (t - (autoNext.storeAt || 0) > 1500) { autoNext.storeAt = t; log('逾時退路：關閉恰西的商品'); close.click(); }
+        return;
+      }
+      const inCamp = [...document.querySelectorAll('button')].some((b) => visible(b) && (b.textContent || '').trim() === '登出');
+      if (inCamp) {
+        if (t - (autoNext.wpAt || 0) > 3000) { autoNext.wpAt = t; log('逾時退路：點營地傳送點'); clickAt(innerWidth * 0.435, innerHeight * 0.308); }
+        return;
+      }
+    }
     const st = core.state;
     if (!st?.player || typeof st.player.x !== 'number' || st.player.dead) return;
     let info = runInfo.get(st);
@@ -283,7 +300,7 @@
       if (st.time !== info.lastTime) { info.lastTime = st.time; info.frozenSince = now2; }
       else if (now2 - info.frozenSince > 2000) {
         if (now2 - lastEnter > 1500) {
-          lastEnter = now2;
+          lastEnter = now2; failAt = now2;
           clickAt(innerWidth / 2, innerHeight * 0.61);
           info.failClicks = (info.failClicks || 0) + 1;
           if (info.failClicks === 1 || info.failClicks % 5 === 0) log(`恐懼層級逾時：點「重打上一階」（第 ${info.failClicks} 次）`);
@@ -317,7 +334,7 @@
       if (info.clickCount === 1 || info.clickCount % 5 === 0) log(`自動下一階：點擊畫面中央（第 ${info.clickCount} 次）`);
     }
   }
-  let nextArmedUntil = 0, lastEnter = 0;
+  let nextArmedUntil = 0, lastEnter = 0, failAt = 0;
   // 在畫面座標 (x, y) 模擬一次滑鼠點擊（pointer + mouse + click 都送，給 PixiJS 或 DOM 處理）
   function clickAt(x, y) {
     const el = document.elementFromPoint(x, y);
