@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.10.6
+// @version      0.10.7
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.10.6';
+  const VERSION = '0.10.7';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -277,8 +277,12 @@
       }
       // 營地：window.d2Game.camp 存在，傳送點世界座標在 camp.view.waypoint；營地的角色就是 core.state.player。
       // 點螢幕座標不可靠（角色位置會變，點了只會往那方向走），改成直接把角色放到傳送點上，遊戲會打開傳送點選單。
+      // camp.waypoint.step() 只有 armed 時才會開選單，而 armed 要角色先離開傳送點 4 格以上才會變 true；
+      // 回營地時若出生在傳送點附近就永遠不會 armed，所以先呼叫 call()（等同點了傳送點）把 armed/called 設好。
       const g = window.d2Game, wp = g?.camp?.view?.waypoint, p = core.state?.player;
       if (g?.stateNow === 'camp' && wp && p) {
+        const cw = g.camp.waypoint;
+        if (cw && !cw.armed && typeof cw.call === 'function') cw.call();
         p.x = wp.x; p.y = wp.y;
         if (t - (autoNext.wpAt || 0) > 3000) { autoNext.wpAt = t; log('逾時退路：把角色移到營地傳送點'); }
         return;

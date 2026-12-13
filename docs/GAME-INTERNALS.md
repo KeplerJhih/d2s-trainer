@@ -78,6 +78,15 @@
 - 上方有章節分頁按鈕 `第一章`…`第五章`（部分 disabled）。
 - 另有隱藏的「🔥 極限從零挑戰」「從等級1重新開始」按鈕（game155 挑戰模式）。
 
+## 營地傳送點觸發（`window.d2Game.camp.waypoint`）
+
+- `d2Game.stateNow === 'camp'` 時存在；傳送點世界座標在 `d2Game.camp.view.waypoint`（例 `{x:2080, y:1792}`）。
+- `camp.waypoint` 是 `{armed, called}` 的小類別：
+  - `call()`：`armed = called = true`（玩家點了傳送點）。`cancel()`：`called = false`。
+  - `step(角色, 傳送點)`：距離 `n`。armed 時，`n <= (called ? 2.5 : 1)` → 重設兩旗標並回傳 true（打開選單）；
+    沒 armed 時，`n > 4` 才把 armed 設成 true。
+  - 所以角色**出生在傳送點附近**時 armed 永遠是 false，直接瞬移上去不會開選單；先呼叫 `call()` 再瞬移才行。
+
 ## HUD
 
 - 畫面下方中間那條金色進度條是 D2 的「耐力條」位置，這裡拿來顯示**本章進度**：
