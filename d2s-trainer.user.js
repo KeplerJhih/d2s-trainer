@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         D2 Survivors 修改器（僅限 PvE）
 // @namespace    kepler.d2s.trainer
-// @version      0.10.5
+// @version      0.10.6
 // @description  無敵 / 技能冷卻倍率 / 傷害、移速、金幣、經驗倍率，附全局開關。PvP、挑戰模式自動停用；作弊局不上傳天梯。
 // @match        https://diablo.game155.com/play/*
 // @run-at       document-start
@@ -15,7 +15,7 @@
 (function () {
   'use strict';
   // 版本號：熱更新時用來確認拿到的是新程式
-  const VERSION = '0.10.5';
+  const VERSION = '0.10.6';
   const TAG = '[D2T]';
   const log = (...a) => console.log(TAG, ...a);
   // raw.githubusercontent.com 有約 5 分鐘 CDN 快取，加參數也沒用；改走 GitHub API 直接拿 main 的最新內容
@@ -267,8 +267,7 @@
     }
     // 逾時重打的退路（逾時點擊後 90 秒內才啟動）：逾時畫面的選單位置不固定，點 61% 可能點到「恰西的商品」。
     // 1) 商店（DOM）開著 → 按關閉，遊戲會回營地。
-    // 2) 在營地（看得到「登出」按鈕）且傳送點選單沒開 → 點營地傳送點（1080×795 實測約 43.5% / 30.8%），
-    //    選單打開後由上面的 findTierButton 選最新階層。
+    // 2) 在營地（d2Game.stateNow === 'camp'）→ 把角色放到營地傳送點，選單打開後由上面的 findTierButton 選最新階層。
     if (Date.now() - failAt < 90000) {
       const t = Date.now();
       const close = [...document.querySelectorAll('button.store-button.panel-close')].find(visible);
@@ -276,9 +275,12 @@
         if (t - (autoNext.storeAt || 0) > 1500) { autoNext.storeAt = t; log('逾時退路：關閉恰西的商品'); close.click(); }
         return;
       }
-      const inCamp = [...document.querySelectorAll('button')].some((b) => visible(b) && (b.textContent || '').trim() === '登出');
-      if (inCamp) {
-        if (t - (autoNext.wpAt || 0) > 3000) { autoNext.wpAt = t; log('逾時退路：點營地傳送點'); clickAt(innerWidth * 0.435, innerHeight * 0.308); }
+      // 營地：window.d2Game.camp 存在，傳送點世界座標在 camp.view.waypoint；營地的角色就是 core.state.player。
+      // 點螢幕座標不可靠（角色位置會變，點了只會往那方向走），改成直接把角色放到傳送點上，遊戲會打開傳送點選單。
+      const g = window.d2Game, wp = g?.camp?.view?.waypoint, p = core.state?.player;
+      if (g?.stateNow === 'camp' && wp && p) {
+        p.x = wp.x; p.y = wp.y;
+        if (t - (autoNext.wpAt || 0) > 3000) { autoNext.wpAt = t; log('逾時退路：把角色移到營地傳送點'); }
         return;
       }
     }
